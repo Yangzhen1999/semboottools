@@ -32,7 +32,7 @@ boot_est_std <- function(object,
                         object = object,
                         type = type,
                         std_args = std_args))
-    colnames(out_all) <- std_names(object)
+    colnames(out_all) <- std_names(object, type = type, ...)
     return(out_all)
   }
 
@@ -135,21 +135,54 @@ get_boot_def <- function(object) {
 
 # Generate names for standardized solution
 # Called by:
+# - boot_est_std()
+# - standardizedSolution_boot()
 # - hist_qq_boot()
 
 std_names <- function(object, ...) {
   std <- lavaan::standardizedSolution(object, se = FALSE, ...)
-  std$id <- seq_len(nrow(std))
+  if (nrow(std) == 0L) {
+    return(character(0L))
+  }
   ptable <- lavaan::parameterTable(object)
-  std1 <- merge(std, ptable,
-                all.y = FALSE)
-  std1 <- std1[order(std1$id), ]
-  std1$lavlabel <- lavaan::lav_partable_labels(std1,
-                      blocks = c("group", "level"),
-                      group.equal = "",
-                      group.partial = "",
-                      type = "user")
-  return(std1$lavlabel)
+  # standardizedSolution() drops `level`, so align rows sequentially to ptable
+  # instead of merge() (which can drop or duplicate rows on id/est.std/labels).
+  if (is.null(std$level) && !is.null(ptable$level)) {
+    eq_val <- function(a, b) {
+      (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)
+    }
+    has_group <- !is.null(std$group) && !is.null(ptable$group)
+    has_label <- !is.null(std$label) && !is.null(ptable$label)
+    matched <- integer(nrow(std))
+    j <- 1L
+    n_p <- nrow(ptable)
+    for (i in seq_len(nrow(std))) {
+      while (j <= n_p) {
+        ok <- (eq_val(ptable$lhs[j], std$lhs[i]) &&
+               eq_val(ptable$op[j], std$op[i]) &&
+               eq_val(ptable$rhs[j], std$rhs[i]) &&
+               (!has_group || eq_val(ptable$group[j], std$group[i])) &&
+               (!has_label || eq_val(ptable$label[j], std$label[i])))
+        if (ok) {
+          matched[i] <- j
+          j <- j + 1L
+          break
+        }
+        j <- j + 1L
+      }
+      if (matched[i] == 0L) {
+        break
+      }
+    }
+    if (all(matched > 0L)) {
+      std$level <- ptable$level[matched]
+    }
+  }
+  lavaan::lav_partable_labels(std,
+                              blocks = c("group", "level"),
+                              group.equal = "",
+                              group.partial = "",
+                              type = "user")
 }
 
 check_std_i <- function(object, type, std_args) {

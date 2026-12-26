@@ -295,7 +295,7 @@ standardizedSolution_boot <- function(object,
   }
 
   if (save_boot_est_std) {
-    colnames(out_all) <- std_names(object, ...)
+    colnames(out_all) <- std_names(object, type = type, ...)
     attr(out_final, "boot_est_std") <- out_all
   }
 
